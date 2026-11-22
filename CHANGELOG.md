@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-04
+
+### Security
+
+- Credential and RDS token cache keys are now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `iam_auth:aws_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call. Keys are now `<prefix>:<namespace>` on both the APCu and `cache_store` paths. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-XXXX-XXXX-XXXX.
+
+### Added
+
+- `cache_namespace` config (`IAM_AUTH_CACHE_NAMESPACE`). Defaults to a hash of `base_path()`, `app.name` and `credential_provider`.
+- `apcu` config (`IAM_AUTH_APCU`, default `true`) to opt out of APCu when an FPM master is shared with untrusted code.
+- `AwsCredentialCache::cacheKey()` returns the effective credential key.
+
+### Upgrade notes
+
+Upgrading is a version bump. The first request per FPM master after deploy is a cache miss (new keys). Entries under the old keys expire on their own TTL. `RdsTokenProvider::cacheKey()` now returns the namespaced key.
+
 ## [2.0.2] - 2026-05-21
 
 ### Fixed

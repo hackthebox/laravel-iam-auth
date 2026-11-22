@@ -20,7 +20,7 @@ class RdsTokenProvider
 
     public static function cacheKey(string $host, int $port, string $username, string $region): string
     {
-        return "rds_iam:$host:$port:$username:$region";
+        return CacheNamespace::key("rds_iam:$host:$port:$username:$region");
     }
 
     public function getToken(string $host, int $port, string $username, string $region): string
@@ -104,6 +104,10 @@ class RdsTokenProvider
 
     protected function apcuAvailable(): bool
     {
+        if (! config('iam-auth.apcu', true)) {
+            return false;
+        }
+
         return function_exists('apcu_entry') && apcu_enabled();
     }
 

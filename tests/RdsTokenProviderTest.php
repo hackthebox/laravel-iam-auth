@@ -101,7 +101,7 @@ class RdsTokenProviderTest extends TestCase
 
         $this->assertSame('generated-iam-token', $token);
 
-        $cached = cache()->store('file')->get('rds_iam:my-rds.cluster.us-east-1.rds.amazonaws.com:3306:app_user:us-east-1');
+        $cached = cache()->store('file')->get(RdsTokenProvider::cacheKey('my-rds.cluster.us-east-1.rds.amazonaws.com', 3306, 'app_user', 'us-east-1'));
         $this->assertNull($cached);
     }
 
@@ -186,7 +186,7 @@ class RdsTokenProviderTest extends TestCase
 
         $provider->getToken('my-host', 3306, 'user', 'us-east-1');
 
-        $cached = cache()->store('file')->get('rds_iam:my-host:3306:user:us-east-1');
+        $cached = cache()->store('file')->get(RdsTokenProvider::cacheKey('my-host', 3306, 'user', 'us-east-1'));
 
         $expectedSigKid = substr(hash('sha256', 'AKIATEST'.'session-token-value'), 0, 16);
         $this->assertIsArray($cached);
@@ -407,14 +407,14 @@ class RdsTokenProviderTest extends TestCase
         cache()->store('file')->flush();
 
         $creds = new Credentials('AKIAEXAMPLE12345', 'secret', 'sess', time() + 3600);
-        cache()->store('file')->put(AwsCredentialCache::CACHE_KEY, $creds, 3600);
+        cache()->store('file')->put(AwsCredentialCache::cacheKey(), $creds, 3600);
 
         $existingEntry = [
             'token' => 'cached-token',
             'sig_kid' => substr(hash('sha256', 'AKIAEXAMPLE12345sess'), 0, 16),
             'signed_at' => time() - 30,
         ];
-        cache()->store('file')->put('rds_iam:host:3306:user:region', $existingEntry, 600);
+        cache()->store('file')->put(RdsTokenProvider::cacheKey('host', 3306, 'user', 'region'), $existingEntry, 600);
 
         $credentialProvider = fn () => Create::promiseFor($creds);
 

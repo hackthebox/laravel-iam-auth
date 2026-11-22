@@ -112,6 +112,8 @@ The package config (`config/iam-auth.php`):
 | `region` | `AWS_DEFAULT_REGION` / `AWS_REGION` env | Fallback region when not set on connection |
 | `credential_provider` | `default` | AWS credential provider for all SDK operations (S3, SQS, RDS, etc.). Override with `IAM_AUTH_CREDENTIAL_PROVIDER` env. Supported: `default`, `environment`, `ecs`, `web_identity`, `instance_profile`, `sso`, `ini`. |
 | `cache_store` | `null` | Laravel cache store for caching RDS tokens and AWS credentials when APCu is unavailable. Use `file`, `redis`, `memcached`, etc. **Never** `database` or `dynamodb`. Override with `IAM_AUTH_CACHE_STORE` env. |
+| `cache_namespace` | derived | Scopes the credential and token cache keys to this application. When unset, derived from `base_path()`, `app.name` and `credential_provider`, which is unique per co-hosted application. Override with `IAM_AUTH_CACHE_NAMESPACE` env. |
+| `apcu` | `true` | Use APCu when available. Set to `false` when the FPM master is shared with untrusted code. Override with `IAM_AUTH_APCU` env. |
 | `cache_ttl` | `600` (10 min) | RDS token cache TTL in seconds. Override with `IAM_AUTH_CACHE_TTL` env. |
 | `credentials_expiry_buffer` | `10` (seconds) | Eviction buffer subtracted from AWS SDK credentials' reported expiration. Override with `IAM_AUTH_CREDENTIALS_EXPIRY_BUFFER` env. Negative or non-numeric values fall back to the default and log a boot-time warning. |
 | `debug` | `false` | When `true`, emits verbose debug logging of credential and token cache state on every `getToken` call. High log volume; intended for short investigation soaks only. Override with `IAM_AUTH_DEBUG` env. |
@@ -158,7 +160,7 @@ IAM auth tokens are valid for 15 minutes. The package caches them to avoid per-r
 
 **CLI and queue workers:** APCu is disabled in CLI by default (`apcu_enabled()` returns `false`). If you run queue workers with IAM auth, either set `apc.enable_cli=1` in your PHP CLI config, or configure a `cache_store` (e.g. `file` or `redis`).
 
-**Cache security note:** When using `file`, `redis`, or `memcached` as the cache store, the IAM token is stored in plaintext. The token is short-lived (15 min) and scoped to a specific DB user, but ensure your cache backend is appropriately secured. APCu stores tokens in shared memory within the PHP process, which is not accessible externally.
+**Cache security note:** When using `file`, `redis`, or `memcached` as the cache store, the IAM token is stored in plaintext. The token is short-lived (15 min) and scoped to a specific DB user, but ensure your cache backend is appropriately secured. See the APCu note under credential caching.
 
 **Bundled CA certificate:** The package includes the AWS RDS global CA bundle. This certificate bundle may become stale over time. If you encounter SSL verification errors, download the latest bundle from AWS and set `IAM_AUTH_SSL_CA_PATH` to point to it.
 
@@ -215,7 +217,9 @@ $s3 = app('aws')->createS3();
 $s3 = new \Aws\S3\S3Client([...]);
 ```
 
-**Cache security note:** Cached credentials are stored in plaintext in the configured backend. Ensure your cache backend is appropriately secured. APCu stores credentials in shared memory within the PHP process, which is not accessible externally.
+**Cache security note:** Cached credentials are stored in plaintext in the configured backend. Ensure your cache backend is appropriately secured.
+
+APCu shared memory belongs to the PHP-FPM master, not to a pool: every pool and worker under one master reads and writes the same segment. Since v2.1.0 the credential and token cache keys are namespaced per application (`cache_namespace`), so co-hosted applications that each use this package never resolve each other's credentials. Namespacing prevents identity confusion between cooperating applications; it is **not** a confidentiality boundary. Any code under the same master can enumerate APCu keys (`apcu_cache_info()`) and read them. If an FPM master is shared with code you do not trust, run the applications under separate FPM masters (separate containers or `php-fpm` instances), or set `apcu` to `false` and use a `cache_store` only this application can read.
 
 **Static credentials are not cached.** Credentials without a reported expiration (e.g. static env keys, `~/.aws/credentials` profiles without an `expiration`) cannot be safely cached because the package has no signal for when to evict them. Each request will re-invoke the SDK credential chain. This is intentional: stale long-lived credentials would otherwise outlive their server-side validity and trigger the very failure mode the cache fingerprint guards against. Production workloads on IRSA / Pod Identity / instance profiles get full caching benefits because the SDK reports an expiration.
 

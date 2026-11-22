@@ -10,6 +10,10 @@ class AwsCredentialCache
 {
     use ValidatesCacheStore;
 
+    /**
+     * Key prefix. The effective key is namespaced per application, see
+     * cacheKey(). Never use this constant as a key on its own.
+     */
     public const CACHE_KEY = 'iam_auth:aws_credentials';
 
     public const DEFAULT_CREDENTIALS_EXPIRY_BUFFER = 10;
@@ -53,7 +57,7 @@ class AwsCredentialCache
     public function peek(): ?CredentialsInterface
     {
         if ($this->apcuAvailable()) {
-            $cached = $this->apcuFetch(self::CACHE_KEY);
+            $cached = $this->apcuFetch(self::cacheKey());
 
             return $cached instanceof CredentialsInterface ? $cached : null;
         }
@@ -65,7 +69,7 @@ class AwsCredentialCache
 
         try {
             $this->assertSafeCacheStore($store);
-            $cached = $this->resolveCacheStore($store)->get(self::CACHE_KEY);
+            $cached = $this->resolveCacheStore($store)->get(self::cacheKey());
         } catch (\Throwable) {
             return null;
         }
@@ -73,14 +77,23 @@ class AwsCredentialCache
         return $cached instanceof CredentialsInterface ? $cached : null;
     }
 
+    public static function cacheKey(): string
+    {
+        return CacheNamespace::key(self::CACHE_KEY);
+    }
+
     protected function apcuAvailable(): bool
     {
+        if (! config('iam-auth.apcu', true)) {
+            return false;
+        }
+
         return function_exists('apcu_fetch') && apcu_enabled();
     }
 
     private function resolveViaApcu(callable $provider): CredentialsInterface
     {
-        $cached = $this->apcuFetch(self::CACHE_KEY);
+        $cached = $this->apcuFetch(self::cacheKey());
 
         if ($cached instanceof CredentialsInterface && ! $cached->isExpired()) {
             return $cached;
@@ -90,7 +103,7 @@ class AwsCredentialCache
 
         $ttl = $this->computeTtl($credentials);
         if ($ttl > 0) {
-            $this->apcuStore(self::CACHE_KEY, $credentials, $ttl);
+            $this->apcuStore(self::cacheKey(), $credentials, $ttl);
         }
 
         return $credentials;
@@ -109,7 +122,7 @@ class AwsCredentialCache
     private function resolveViaLaravelCache(callable $provider, string $store): CredentialsInterface
     {
         $cache = $this->resolveCacheStore($store);
-        $cached = $cache->get(self::CACHE_KEY);
+        $cached = $cache->get(self::cacheKey());
 
         if ($cached instanceof CredentialsInterface && ! $cached->isExpired()) {
             return $cached;
@@ -119,7 +132,7 @@ class AwsCredentialCache
 
         $ttl = $this->computeTtl($credentials);
         if ($ttl > 0) {
-            $cache->put(self::CACHE_KEY, $credentials, $ttl);
+            $cache->put(self::cacheKey(), $credentials, $ttl);
         }
 
         return $credentials;
