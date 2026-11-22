@@ -1,0 +1,161 @@
+<?php
+
+namespace Hackthebox\IamAuth\Tests\Cache;
+
+use Aws\Credentials\Credentials;
+use GuzzleHttp\Promise\Create;
+use Hackthebox\IamAuth\Cache\AwsCredentialCacheStore;
+use Hackthebox\IamAuth\Cache\CachedCredentialProvider;
+use Hackthebox\IamAuth\Cache\CredentialCacheKey;
+use Hackthebox\IamAuth\IamAuthServiceProvider;
+use Orchestra\Testbench\TestCase;
+use ReflectionProperty;
+
+class CredentialCacheKeyTest extends TestCase
+{
+    /** Simulates one APCu segment shared by every pool under a single FPM master. */
+    private static array $sharedApcu = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        self::$sharedApcu = [];
+    }
+
+    protected function getPackageProviders($app): array
+    {
+        return [IamAuthServiceProvider::class];
+    }
+
+    public function test_key_is_never_the_bare_prefix(): void
+    {
+        $key = CredentialCacheKey::resolve();
+
+        $this->assertNotSame(AwsCredentialCacheStore::CACHE_KEY, $key);
+        $this->assertStringStartsWith(AwsCredentialCacheStore::CACHE_KEY.':', $key);
+    }
+
+    public function test_key_is_stable_for_the_same_application(): void
+    {
+        $this->assertSame(CredentialCacheKey::resolve(), CredentialCacheKey::resolve());
+    }
+
+    public function test_key_differs_by_base_path(): void
+    {
+        $a = CredentialCacheKey::resolve();
+        $this->app->setBasePath('/srv/app-b');
+        $b = CredentialCacheKey::resolve();
+
+        $this->assertNotSame($a, $b);
+    }
+
+    public function test_key_differs_by_app_name(): void
+    {
+        config(['app.name' => 'app-a']);
+        $a = CredentialCacheKey::resolve();
+        config(['app.name' => 'app-b']);
+        $b = CredentialCacheKey::resolve();
+
+        $this->assertNotSame($a, $b);
+    }
+
+    public function test_key_differs_by_credential_provider(): void
+    {
+        config(['iam-auth.credential_provider' => 'default']);
+        $a = CredentialCacheKey::resolve();
+        config(['iam-auth.credential_provider' => 'ecs']);
+        $b = CredentialCacheKey::resolve();
+
+        $this->assertNotSame($a, $b);
+    }
+
+    public function test_explicit_namespace_is_used(): void
+    {
+        config(['iam-auth.cache_namespace' => 'billing-api']);
+
+        $this->assertSame(AwsCredentialCacheStore::CACHE_KEY.':billing-api', CredentialCacheKey::resolve());
+    }
+
+    public function test_empty_namespace_falls_back_to_derived(): void
+    {
+        config(['iam-auth.cache_namespace' => '']);
+
+        $this->assertNotSame(AwsCredentialCacheStore::CACHE_KEY.':', CredentialCacheKey::resolve());
+    }
+
+    public function test_service_provider_wires_namespaced_key(): void
+    {
+        $provider = $this->app->make(CachedCredentialProvider::class);
+        $key = (new ReflectionProperty($provider, 'cacheKey'))->getValue($provider);
+
+        $this->assertSame(CredentialCacheKey::resolve(), $key);
+    }
+
+    /**
+     * Regression for the reported issue: two applications under one FPM master,
+     * one shared APCu segment. App B must not resolve App A's credentials.
+     */
+    public function test_co_hosted_applications_do_not_share_credentials(): void
+    {
+        $this->app->setBasePath('/srv/app-a');
+        $keyA = CredentialCacheKey::resolve();
+        $this->app->setBasePath('/srv/app-b');
+        $keyB = CredentialCacheKey::resolve();
+
+        $credsA = new Credentials('ASIA_APP_A', 'secret-a', null, time() + 3600);
+        $credsB = new Credentials('ASIA_APP_B', 'secret-b', null, time() + 3600);
+
+        $appA = new CachedCredentialProvider(static fn () => Create::promiseFor($credsA), $this->sharedStore(), $keyA);
+        $this->assertSame('ASIA_APP_A', $appA()->wait()->getAccessKeyId());
+
+        $calls = 0;
+        $appB = new CachedCredentialProvider(
+            static function () use (&$calls, $credsB) {
+                $calls++;
+                return Create::promiseFor($credsB);
+            },
+            $this->sharedStore(),
+            $keyB,
+        );
+
+        $this->assertSame('ASIA_APP_B', $appB()->wait()->getAccessKeyId());
+        $this->assertSame(1, $calls, 'App B must resolve its own credentials, not App A cache entry');
+    }
+
+    private function sharedStore(): AwsCredentialCacheStore
+    {
+        return new class () extends AwsCredentialCacheStore {
+            protected function apcuAvailable(): bool
+            {
+                return true;
+            }
+
+            protected function apcuFetch(string $key): mixed
+            {
+                return CredentialCacheKeyTest::apcu()[$key] ?? false;
+            }
+
+            protected function apcuStore(string $key, mixed $value, int $ttl): bool
+            {
+                CredentialCacheKeyTest::apcuPut($key, $value);
+                return true;
+            }
+
+            protected function apcuDelete(string $key): bool
+            {
+                CredentialCacheKeyTest::apcuPut($key, null);
+                return true;
+            }
+        };
+    }
+
+    public static function apcu(): array
+    {
+        return array_filter(self::$sharedApcu, static fn ($v) => $v !== null);
+    }
+
+    public static function apcuPut(string $key, mixed $value): void
+    {
+        self::$sharedApcu[$key] = $value;
+    }
+}

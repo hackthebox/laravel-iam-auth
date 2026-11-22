@@ -6,6 +6,7 @@ use Aws\CacheInterface;
 use Aws\Credentials\Credentials;
 use Aws\Credentials\CredentialsInterface;
 use Hackthebox\IamAuth\Cache\AwsCredentialCacheStore;
+use Hackthebox\IamAuth\Cache\CredentialCacheKey;
 use Hackthebox\IamAuth\IamAuthServiceProvider;
 use Illuminate\Contracts\Cache\Factory;
 use Illuminate\Contracts\Cache\Repository;
@@ -166,7 +167,7 @@ class AwsCredentialCacheStoreTest extends TestCase
     {
         $store = $this->makeStore(apcuAvailable: true);
         $creds = new Credentials('AKIASNAP12345', 'secret', null, time() + 1234);
-        $store->set(AwsCredentialCacheStore::CACHE_KEY, $creds, 1234);
+        $store->set(CredentialCacheKey::resolve(), $creds, 1234);
 
         $snapshot = $store->credentialSnapshot();
 
@@ -174,6 +175,29 @@ class AwsCredentialCacheStoreTest extends TestCase
         $this->assertFalse($snapshot['cred_is_expired']);
         $this->assertEqualsWithDelta(1234, $snapshot['cred_expires_in_s'], 2);
         $this->assertSame('AKIASNAP', $snapshot['cred_access_key_prefix']);
+    }
+
+    public function test_credential_snapshot_ignores_entry_under_bare_prefix(): void
+    {
+        $store = $this->makeStore(apcuAvailable: true);
+        $creds = new Credentials('AKIAOTHERAPP', 'secret', null, time() + 1234);
+        $store->set(AwsCredentialCacheStore::CACHE_KEY, $creds, 1234);
+
+        $this->assertFalse($store->credentialSnapshot()['cred_present']);
+    }
+
+    public function test_apcu_can_be_disabled_by_config(): void
+    {
+        config(['iam-auth.apcu' => false]);
+
+        $store = new class () extends AwsCredentialCacheStore {
+            public function apcuOn(): bool
+            {
+                return $this->apcuAvailable();
+            }
+        };
+
+        $this->assertFalse($store->apcuOn());
     }
 
     public function test_credential_snapshot_when_empty(): void

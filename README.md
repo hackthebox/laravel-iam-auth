@@ -112,6 +112,8 @@ The package config (`config/iam-auth.php`):
 | `region` | `AWS_DEFAULT_REGION` / `AWS_REGION` env | Fallback region when not set on connection |
 | `credential_provider` | `default` | AWS credential provider for all SDK operations (S3, SQS, RDS, etc.). Override with `IAM_AUTH_CREDENTIAL_PROVIDER` env. Supported: `default`, `environment`, `ecs`, `web_identity`, `instance_profile`, `sso`, `ini`. |
 | `cache_store` | `null` | Laravel cache store for caching resolved AWS credentials when APCu is unavailable. Use `file`, `redis`, `memcached`, etc. **Never** `database` or `dynamodb`. Override with `IAM_AUTH_CACHE_STORE` env. |
+| `cache_namespace` | derived | Scopes the credential cache key to this application. When unset, derived from `base_path()`, `app.name` and `credential_provider`, which is unique per co-hosted application. Override with `IAM_AUTH_CACHE_NAMESPACE` env. |
+| `apcu` | `true` | Use APCu when available. Set to `false` when the FPM master is shared with untrusted code (see [Cache security note](#credential-caching)). Override with `IAM_AUTH_APCU` env. |
 | `debug` | `false` | When `true`, emits a verbose `iam-auth.token-access` debug log on every `getToken` call, including `host`, `port`, `username`, `region`, `force_fresh`, and `access_key_prefix` (first 8 characters of the AccessKeyId). High log volume; intended for short investigation soaks only. Override with `IAM_AUTH_DEBUG` env. |
 | `pgsql_sslmode` | `verify-full` | SSL mode for PostgreSQL IAM connections. Override with `IAM_AUTH_PGSQL_SSLMODE` env. |
 | `ssl_ca_path` | Bundled `global-bundle.pem` | Path to the RDS CA bundle. Override with `IAM_AUTH_SSL_CA_PATH` env. |
@@ -211,7 +213,9 @@ $s3 = app('aws')->createS3();
 $s3 = new \Aws\S3\S3Client([...]);
 ```
 
-**Cache security note:** Cached AWS credentials are stored in plaintext in the configured backend. Ensure your cache backend is appropriately secured. APCu stores credentials in shared memory within the PHP process, which is not accessible externally.
+**Cache security note:** Cached AWS credentials are stored in plaintext in the configured backend. Ensure your cache backend is appropriately secured.
+
+APCu shared memory belongs to the PHP-FPM master, not to a pool: every pool and worker under one master reads and writes the same segment. Since v3.1.0 the credential cache key is namespaced per application (`cache_namespace`), so co-hosted applications that each use this package never resolve each other's credentials. Namespacing prevents identity confusion between cooperating applications; it is **not** a confidentiality boundary. Any code under the same master can enumerate APCu keys (`apcu_cache_info()`) and read them. If an FPM master is shared with code you do not trust, run the applications under separate FPM masters (separate containers or `php-fpm` instances), or set `apcu` to `false` and use a `cache_store` only this application can read.
 
 **Laravel 13 `serializable_classes`:** Laravel 13 added a `cache.serializable_classes` config option, defaulted to `false` in fresh installs, which restricts the classes the cache may unserialize (defense against deserialization gadget chains). The `cache_store` fallback path stores an `Aws\Credentials\Credentials` object, so on Laravel 13 apps that keep the `false` default the credential entry is read back as `__PHP_Incomplete_Class` and treated as a cache miss. The effect is silent degradation of the fallback path (every request re-resolves credentials), not an error. If you rely on the `cache_store` fallback rather than APCu, allow-list the class:
 

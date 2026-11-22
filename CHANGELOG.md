@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-04
+
+### Security
+
+- Credential cache key is now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `aws_cached_iam_auth_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call (S3, SQS, RDS IAM tokens, etc.). The key is now `aws_cached_iam_auth_credentials:<namespace>`, applied to reads, writes and invalidation on both the APCu and `cache_store` paths. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-XXXX-XXXX-XXXX.
+
+### Added
+
+- `cache_namespace` config (`IAM_AUTH_CACHE_NAMESPACE`). Defaults to a hash of `base_path()`, `app.name` and `credential_provider`.
+- `apcu` config (`IAM_AUTH_APCU`, default `true`) to opt out of APCu when an FPM master is shared with untrusted code.
+- `Hackthebox\IamAuth\Cache\CredentialCacheKey` resolves the effective key.
+
+### Upgrade notes
+
+Upgrading is a version bump. The first request per worker after deploy is a cache miss (new key), so expect one credential-chain call per FPM master. Entries under the old key expire on their own TTL. `AwsCredentialCacheStore::credentialSnapshot()` now takes an optional key and defaults to the namespaced key.
+
 ## [3.0.1] - 2026-09-01
 
 ### Fixed

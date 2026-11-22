@@ -51,6 +51,37 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Cache Namespace
+    |--------------------------------------------------------------------------
+    |
+    | Scopes the credential cache key to this application. APCu is shared by
+    | every pool under one PHP-FPM master, so applications that share a master
+    | MUST NOT share a key. When null, the namespace is derived from the
+    | application base path, app name and credential provider, which is
+    | unique per co-hosted application. Set it explicitly only if you need a
+    | stable value across deployment paths.
+    |
+    */
+
+    'cache_namespace' => env('IAM_AUTH_CACHE_NAMESPACE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Use APCu
+    |--------------------------------------------------------------------------
+    |
+    | APCu is not an isolation boundary: any code running under the same
+    | PHP-FPM master can list and read every APCu entry. If this application
+    | shares an FPM master with code you do not trust, disable APCu here and
+    | use a 'cache_store' only this application can read, or run the
+    | applications under separate FPM masters.
+    |
+    */
+
+    'apcu' => (bool) env('IAM_AUTH_APCU', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | PostgreSQL SSL Mode
     |--------------------------------------------------------------------------
     |
