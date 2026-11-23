@@ -8,6 +8,7 @@ use Hackthebox\IamAuth\CacheNamespace;
 use Hackthebox\IamAuth\IamAuthServiceProvider;
 use Hackthebox\IamAuth\RdsTokenProvider;
 use Orchestra\Testbench\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class CacheNamespaceTest extends TestCase
 {
@@ -18,6 +19,13 @@ class CacheNamespaceTest extends TestCase
     {
         parent::setUp();
         self::$sharedApcu = [];
+        putenv('AWS_PROFILE');
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('AWS_PROFILE');
+        parent::tearDown();
     }
 
     protected function getPackageProviders($app): array
@@ -58,34 +66,85 @@ class CacheNamespaceTest extends TestCase
         $this->assertNotSame($a, CacheNamespace::resolve());
     }
 
-    public function test_namespace_differs_by_credential_provider(): void
+    public function test_key_differs_by_credential_provider(): void
     {
         config(['iam-auth.credential_provider' => 'default']);
-        $a = CacheNamespace::resolve();
+        $a = AwsCredentialCache::cacheKey();
         config(['iam-auth.credential_provider' => 'ecs']);
 
-        $this->assertNotSame($a, CacheNamespace::resolve());
+        $this->assertNotSame($a, AwsCredentialCache::cacheKey());
+    }
+
+    public function test_key_differs_by_aws_identity_env(): void
+    {
+        putenv('AWS_PROFILE=pool-a');
+        $credA = AwsCredentialCache::cacheKey();
+        $tokenA = RdsTokenProvider::cacheKey('h', 3306, 'u', 'r');
+        putenv('AWS_PROFILE=pool-b');
+
+        $this->assertNotSame($credA, AwsCredentialCache::cacheKey());
+        $this->assertNotSame($tokenA, RdsTokenProvider::cacheKey('h', 3306, 'u', 'r'));
     }
 
     public function test_explicit_namespace_is_used(): void
     {
         config(['iam-auth.cache_namespace' => 'billing-api']);
 
-        $this->assertSame(AwsCredentialCache::CACHE_KEY.':billing-api', AwsCredentialCache::cacheKey());
+        $this->assertStringStartsWith(AwsCredentialCache::CACHE_KEY.':billing-api:', AwsCredentialCache::cacheKey());
+    }
+
+    public function test_explicit_namespace_key_differs_by_aws_identity_env(): void
+    {
+        config(['iam-auth.cache_namespace' => 'api']);
+
+        putenv('AWS_PROFILE=pool-a');
+        $a = AwsCredentialCache::cacheKey();
+        putenv('AWS_PROFILE=pool-b');
+
+        $this->assertNotSame($a, AwsCredentialCache::cacheKey());
+    }
+
+    public function test_apcu_is_used_when_extension_loaded_and_enabled(): void
+    {
+        config(['iam-auth.apcu' => true]);
+
+        $this->assertTrue($this->cacheWithApcuExtensionLoaded()->apcuOn());
     }
 
     public function test_apcu_can_be_disabled_by_config(): void
     {
         config(['iam-auth.apcu' => false]);
 
-        $cache = new class () extends AwsCredentialCache {
-            public function apcuOn(): bool
-            {
-                return $this->apcuAvailable();
-            }
-        };
+        $this->assertFalse($this->cacheWithApcuExtensionLoaded()->apcuOn());
+    }
 
-        $this->assertFalse($cache->apcuOn());
+    /** @return array<string, array{?string, bool}> */
+    public static function apcuEnvValues(): array
+    {
+        return [
+            'unset' => [null, true],
+            'true' => ['true', true],
+            'on' => ['on', true],
+            'false' => ['false', false],
+            'off' => ['off', false],
+            'no' => ['no', false],
+            '0' => ['0', false],
+            'unrecognised' => ['disabled', false],
+        ];
+    }
+
+    #[DataProvider('apcuEnvValues')]
+    public function test_apcu_env_value_is_parsed_as_boolean(?string $value, bool $expected): void
+    {
+        $this->setEnv('IAM_AUTH_APCU', $value);
+
+        try {
+            $config = require __DIR__.'/../config/iam-auth.php';
+        } finally {
+            $this->setEnv('IAM_AUTH_APCU', null);
+        }
+
+        $this->assertSame($expected, $config['apcu']);
     }
 
     /**
@@ -106,6 +165,49 @@ class CacheNamespaceTest extends TestCase
 
         $this->assertSame('ASIA_APP_B', $resolved->getAccessKeyId());
         $this->assertSame(1, $calls, 'App B must resolve its own credentials, not App A cache entry');
+    }
+
+    /**
+     * Two FPM pools serve the same code directory with the same APP_NAME and
+     * pick their AWS identity through per-pool env (env[AWS_PROFILE]).
+     */
+    public function test_pools_sharing_a_code_directory_do_not_share_credentials(): void
+    {
+        putenv('AWS_PROFILE=pool-a');
+        $this->sharedCache()->resolve(fn () => new Credentials('ASIA_POOL_A', 'a', null, time() + 3600));
+
+        putenv('AWS_PROFILE=pool-b');
+        $resolved = $this->sharedCache()->resolve(fn () => new Credentials('ASIA_POOL_B', 'b', null, time() + 3600));
+
+        $this->assertSame('ASIA_POOL_B', $resolved->getAccessKeyId());
+    }
+
+    private function cacheWithApcuExtensionLoaded(): AwsCredentialCache
+    {
+        return new class () extends AwsCredentialCache {
+            public function apcuOn(): bool
+            {
+                return $this->apcuAvailable();
+            }
+
+            protected function apcuExtensionLoaded(): bool
+            {
+                return true;
+            }
+        };
+    }
+
+    private function setEnv(string $name, ?string $value): void
+    {
+        if ($value === null) {
+            putenv($name);
+            unset($_ENV[$name], $_SERVER[$name]);
+
+            return;
+        }
+
+        putenv("$name=$value");
+        $_ENV[$name] = $_SERVER[$name] = $value;
     }
 
     private function sharedCache(): AwsCredentialCache

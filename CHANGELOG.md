@@ -11,12 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Credential and RDS token cache keys are now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `iam_auth:aws_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call. Keys are now `<prefix>:<namespace>` on both the APCu and `cache_store` paths. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-XXXX-XXXX-XXXX.
+- Credential and RDS token cache keys are now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `iam_auth:aws_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call. Keys are now `<prefix>:<namespace>:<identity>` on both the APCu and `cache_store` paths. `<identity>` is a hash of `credential_provider` and the env vars the AWS SDK uses to select an identity (`AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_ACCESS_KEY_ID`, etc.), so pools that serve the same code directory with different per-pool AWS env also get different keys. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-fcvg-9rpj-6j3m.
 
 ### Added
 
-- `cache_namespace` config (`IAM_AUTH_CACHE_NAMESPACE`). Defaults to a hash of `base_path()`, `app.name` and `credential_provider`.
-- `apcu` config (`IAM_AUTH_APCU`, default `true`) to opt out of APCu when an FPM master is shared with untrusted code.
+- `cache_namespace` config (`IAM_AUTH_CACHE_NAMESPACE`). Defaults to a hash of `base_path()` and `app.name`. The identity hash is always appended, also when the namespace is set explicitly.
+- `apcu` config (`IAM_AUTH_APCU`, default `true`) to opt out of APCu when an FPM master is shared with untrusted code. Accepts `true`/`false`, `on`/`off`, `yes`/`no`, `1`/`0`; any other value disables APCu.
 - `AwsCredentialCache::cacheKey()` returns the effective credential key.
 
 ### Upgrade notes
