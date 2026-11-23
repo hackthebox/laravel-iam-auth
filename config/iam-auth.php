@@ -58,7 +58,7 @@ return [
     | shared by every pool under one PHP-FPM master, so applications that
     | share a master MUST NOT share a key. When null, the namespace is
     | derived from the application base path and app name. A hash of the
-    | credential provider and the AWS identity env vars is always appended,
+    | credential provider and every AWS_* env var plus HOME is always appended,
     | so pools that share a code directory but set a different AWS identity
     | get different keys.
     |
