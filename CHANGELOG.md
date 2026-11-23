@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Upgrading is a version bump. The first request per FPM master after deploy is a cache miss (new keys). Entries under the old keys expire on their own TTL. `RdsTokenProvider::cacheKey()` now returns the namespaced key.
 
+If you published `config/iam-auth.php`, add the new `apcu` entry from the package config, which parses `IAM_AUTH_APCU` with `FILTER_VALIDATE_BOOL`. A published file without the key gets it from the package; a copied `(bool) env('IAM_AUTH_APCU', true)` line treats `off` and `no` as `true`.
+
+Every application under the same FPM master must upgrade. A 2.0.x application keeps the fixed keys and still shares them with other 2.0.x applications on that master.
+
 ## [2.0.2] - 2026-05-21
 
 ### Fixed

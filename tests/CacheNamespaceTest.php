@@ -15,17 +15,86 @@ class CacheNamespaceTest extends TestCase
     /** Simulates one APCu segment shared by every pool under a single FPM master. */
     public static array $sharedApcu = [];
 
+    private const IDENTITY_VARS = [
+        'AWS_ACCESS_KEY_ID',
+        'AWS_PROFILE',
+        'AWS_DEFAULT_PROFILE',
+        'AWS_ROLE_ARN',
+        'AWS_ROLE_SESSION_NAME',
+        'AWS_WEB_IDENTITY_TOKEN_FILE',
+        'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+        'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+        'AWS_CONTAINER_AUTHORIZATION_TOKEN',
+        'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+        'AWS_SHARED_CREDENTIALS_FILE',
+        'AWS_CONFIG_FILE',
+        'HOME',
+    ];
+
+    /** @var array<string, string|false> */
+    private array $originalEnv = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         self::$sharedApcu = [];
+        foreach (self::IDENTITY_VARS as $name) {
+            $this->originalEnv[$name] = getenv($name);
+        }
         putenv('AWS_PROFILE');
     }
 
     protected function tearDown(): void
     {
-        putenv('AWS_PROFILE');
+        foreach ($this->originalEnv as $name => $value) {
+            putenv($value === false ? $name : "$name=$value");
+        }
         parent::tearDown();
+    }
+
+    /** @return array<string, array{string}> */
+    public static function identityVars(): array
+    {
+        return array_combine(self::IDENTITY_VARS, array_map(fn ($v) => [$v], self::IDENTITY_VARS));
+    }
+
+    #[DataProvider('identityVars')]
+    public function test_key_differs_by_each_identity_env_var(string $name): void
+    {
+        putenv("$name=value-a");
+        $a = AwsCredentialCache::cacheKey();
+        putenv("$name=value-b");
+
+        $this->assertNotSame($a, AwsCredentialCache::cacheKey());
+    }
+
+    public function test_token_cache_apcu_is_used_when_extension_loaded_and_enabled(): void
+    {
+        config(['iam-auth.apcu' => true]);
+
+        $this->assertTrue($this->tokenProviderWithApcuExtensionLoaded()->apcuOn());
+    }
+
+    public function test_token_cache_apcu_can_be_disabled_by_config(): void
+    {
+        config(['iam-auth.apcu' => false]);
+
+        $this->assertFalse($this->tokenProviderWithApcuExtensionLoaded()->apcuOn());
+    }
+
+    private function tokenProviderWithApcuExtensionLoaded(): RdsTokenProvider
+    {
+        return new class (fn () => null) extends RdsTokenProvider {
+            public function apcuOn(): bool
+            {
+                return $this->apcuAvailable();
+            }
+
+            protected function apcuExtensionLoaded(): bool
+            {
+                return true;
+            }
+        };
     }
 
     protected function getPackageProviders($app): array

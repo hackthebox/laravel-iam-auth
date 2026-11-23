@@ -108,6 +108,11 @@ class RdsTokenProvider
             return false;
         }
 
+        return $this->apcuExtensionLoaded();
+    }
+
+    protected function apcuExtensionLoaded(): bool
+    {
         return function_exists('apcu_entry') && apcu_enabled();
     }
 
