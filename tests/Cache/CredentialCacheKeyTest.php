@@ -17,20 +17,13 @@ class CredentialCacheKeyTest extends TestCase
     /** Simulates one APCu segment shared by every pool under a single FPM master. */
     private static array $sharedApcu = [];
 
-    private const IDENTITY_VARS = [
-        'AWS_ACCESS_KEY_ID',
+    private const TOUCHED_VARS = [
         'AWS_PROFILE',
-        'AWS_DEFAULT_PROFILE',
         'AWS_ROLE_ARN',
-        'AWS_ROLE_SESSION_NAME',
-        'AWS_WEB_IDENTITY_TOKEN_FILE',
-        'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
-        'AWS_CONTAINER_CREDENTIALS_FULL_URI',
-        'AWS_CONTAINER_AUTHORIZATION_TOKEN',
         'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
-        'AWS_SHARED_CREDENTIALS_FILE',
-        'AWS_CONFIG_FILE',
+        'AWS_NOT_YET_INVENTED_SETTING',
         'HOME',
+        'IAM_AUTH_TEST_UNRELATED',
     ];
 
     /** @var array<string, string|false> */
@@ -40,7 +33,7 @@ class CredentialCacheKeyTest extends TestCase
     {
         parent::setUp();
         self::$sharedApcu = [];
-        foreach (self::IDENTITY_VARS as $name) {
+        foreach (self::TOUCHED_VARS as $name) {
             $this->originalEnv[$name] = getenv($name);
         }
         putenv('AWS_PROFILE');
@@ -57,17 +50,28 @@ class CredentialCacheKeyTest extends TestCase
     /** @return array<string, array{string}> */
     public static function identityVars(): array
     {
-        return array_combine(self::IDENTITY_VARS, array_map(fn ($v) => [$v], self::IDENTITY_VARS));
+        $vars = ['AWS_PROFILE', 'AWS_ROLE_ARN', 'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE', 'AWS_NOT_YET_INVENTED_SETTING', 'HOME'];
+
+        return array_combine($vars, array_map(fn ($v) => [$v], $vars));
     }
 
     #[DataProvider('identityVars')]
-    public function test_key_differs_by_each_identity_env_var(string $name): void
+    public function test_key_differs_by_aws_env_var(string $name): void
     {
         putenv("$name=value-a");
         $a = CredentialCacheKey::resolve();
         putenv("$name=value-b");
 
         $this->assertNotSame($a, CredentialCacheKey::resolve());
+    }
+
+    public function test_key_ignores_non_aws_env_vars(): void
+    {
+        putenv('IAM_AUTH_TEST_UNRELATED=value-a');
+        $a = CredentialCacheKey::resolve();
+        putenv('IAM_AUTH_TEST_UNRELATED=value-b');
+
+        $this->assertSame($a, CredentialCacheKey::resolve());
     }
 
     protected function getPackageProviders($app): array

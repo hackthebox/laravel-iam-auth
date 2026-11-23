@@ -9,32 +9,12 @@ namespace Hackthebox\IamAuth\Cache;
  * fixed key lets one application read credentials cached by another. The
  * key is therefore scoped twice: to the application (an explicit namespace,
  * or a hash of base path and app name) and to the AWS identity the SDK will
- * resolve (a hash of the credential provider and the env vars that select
- * it). Pools that share a code directory but set a different identity through
- * per-pool env still get different keys.
+ * resolve (a hash of the credential provider, every AWS_* env var and HOME,
+ * read via getenv() as the SDK does). Pools that share a code directory but
+ * set a different identity through per-pool env still get different keys.
  */
 final class CredentialCacheKey
 {
-    /**
-     * Environment variables that select which AWS identity the SDK's
-     * credential providers resolve. Read via getenv(), as the SDK does.
-     */
-    public const IDENTITY_ENV_VARS = [
-        'AWS_ACCESS_KEY_ID',
-        'AWS_PROFILE',
-        'AWS_DEFAULT_PROFILE',
-        'AWS_ROLE_ARN',
-        'AWS_ROLE_SESSION_NAME',
-        'AWS_WEB_IDENTITY_TOKEN_FILE',
-        'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
-        'AWS_CONTAINER_CREDENTIALS_FULL_URI',
-        'AWS_CONTAINER_AUTHORIZATION_TOKEN',
-        'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
-        'AWS_SHARED_CREDENTIALS_FILE',
-        'AWS_CONFIG_FILE',
-        'HOME',
-    ];
-
     public static function resolve(): string
     {
         return AwsCredentialCacheStore::CACHE_KEY.':'.self::namespace().':'.self::identityFingerprint();
@@ -55,12 +35,13 @@ final class CredentialCacheKey
 
     public static function identityFingerprint(): string
     {
-        $parts = [(string) config('iam-auth.credential_provider', 'default')];
-        foreach (self::IDENTITY_ENV_VARS as $name) {
-            $value = getenv($name);
-            $parts[] = $name.'='.($value === false ? '' : $value);
-        }
+        $env = array_filter(
+            getenv(),
+            static fn (string $name) => str_starts_with($name, 'AWS_') || $name === 'HOME',
+            ARRAY_FILTER_USE_KEY,
+        );
+        ksort($env);
 
-        return hash('sha256', implode("\0", $parts));
+        return hash('sha256', (string) config('iam-auth.credential_provider', 'default')."\0".http_build_query($env));
     }
 }
