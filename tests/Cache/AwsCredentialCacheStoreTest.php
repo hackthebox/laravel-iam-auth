@@ -13,6 +13,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Log;
 use Mockery;
 use Orchestra\Testbench\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 class AwsCredentialCacheStoreTest extends TestCase
@@ -186,18 +187,60 @@ class AwsCredentialCacheStoreTest extends TestCase
         $this->assertFalse($store->credentialSnapshot()['cred_present']);
     }
 
+    public function test_apcu_is_used_when_extension_loaded_and_enabled(): void
+    {
+        config(['iam-auth.apcu' => true]);
+
+        $this->assertTrue($this->storeWithApcuExtensionLoaded()->apcuOn());
+    }
+
     public function test_apcu_can_be_disabled_by_config(): void
     {
         config(['iam-auth.apcu' => false]);
 
-        $store = new class () extends AwsCredentialCacheStore {
-            public function apcuOn(): bool
-            {
-                return $this->apcuAvailable();
-            }
-        };
+        $this->assertFalse($this->storeWithApcuExtensionLoaded()->apcuOn());
+    }
 
-        $this->assertFalse($store->apcuOn());
+    /** @return array<string, array{?string, bool}> */
+    public static function apcuEnvValues(): array
+    {
+        return [
+            'unset' => [null, true],
+            'true' => ['true', true],
+            'on' => ['on', true],
+            'false' => ['false', false],
+            'off' => ['off', false],
+            'no' => ['no', false],
+            '0' => ['0', false],
+            'unrecognised' => ['disabled', false],
+        ];
+    }
+
+    #[DataProvider('apcuEnvValues')]
+    public function test_apcu_env_value_is_parsed_as_boolean(?string $value, bool $expected): void
+    {
+        $this->setEnv('IAM_AUTH_APCU', $value);
+
+        try {
+            $config = require __DIR__.'/../../config/iam-auth.php';
+        } finally {
+            $this->setEnv('IAM_AUTH_APCU', null);
+        }
+
+        $this->assertSame($expected, $config['apcu']);
+    }
+
+    private function setEnv(string $name, ?string $value): void
+    {
+        if ($value === null) {
+            putenv($name);
+            unset($_ENV[$name], $_SERVER[$name]);
+
+            return;
+        }
+
+        putenv("$name=$value");
+        $_ENV[$name] = $_SERVER[$name] = $value;
     }
 
     public function test_credential_snapshot_when_empty(): void
@@ -276,6 +319,21 @@ class AwsCredentialCacheStoreTest extends TestCase
             protected function resolveCacheStore(string $store): Repository
             {
                 return $this->factory->store($store);
+            }
+        };
+    }
+
+    private function storeWithApcuExtensionLoaded(): AwsCredentialCacheStore
+    {
+        return new class () extends AwsCredentialCacheStore {
+            public function apcuOn(): bool
+            {
+                return $this->apcuAvailable();
+            }
+
+            protected function apcuExtensionLoaded(): bool
+            {
+                return true;
             }
         };
     }

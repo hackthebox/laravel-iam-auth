@@ -149,6 +149,11 @@ class AwsCredentialCacheStore implements CacheInterface
             return false;
         }
 
+        return $this->apcuExtensionLoaded();
+    }
+
+    protected function apcuExtensionLoaded(): bool
+    {
         return function_exists('apcu_fetch') && apcu_enabled();
     }
 

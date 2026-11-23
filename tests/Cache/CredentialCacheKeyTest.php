@@ -20,6 +20,13 @@ class CredentialCacheKeyTest extends TestCase
     {
         parent::setUp();
         self::$sharedApcu = [];
+        putenv('AWS_PROFILE');
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('AWS_PROFILE');
+        parent::tearDown();
     }
 
     protected function getPackageProviders($app): array
@@ -69,11 +76,33 @@ class CredentialCacheKeyTest extends TestCase
         $this->assertNotSame($a, $b);
     }
 
+    public function test_key_differs_by_aws_identity_env(): void
+    {
+        putenv('AWS_PROFILE=pool-a');
+        $a = CredentialCacheKey::resolve();
+        putenv('AWS_PROFILE=pool-b');
+        $b = CredentialCacheKey::resolve();
+
+        $this->assertNotSame($a, $b);
+    }
+
     public function test_explicit_namespace_is_used(): void
     {
         config(['iam-auth.cache_namespace' => 'billing-api']);
 
-        $this->assertSame(AwsCredentialCacheStore::CACHE_KEY.':billing-api', CredentialCacheKey::resolve());
+        $this->assertStringStartsWith(AwsCredentialCacheStore::CACHE_KEY.':billing-api:', CredentialCacheKey::resolve());
+    }
+
+    public function test_explicit_namespace_key_differs_by_aws_identity_env(): void
+    {
+        config(['iam-auth.cache_namespace' => 'api']);
+
+        putenv('AWS_PROFILE=pool-a');
+        $a = CredentialCacheKey::resolve();
+        putenv('AWS_PROFILE=pool-b');
+        $b = CredentialCacheKey::resolve();
+
+        $this->assertNotSame($a, $b);
     }
 
     public function test_empty_namespace_falls_back_to_derived(): void
@@ -120,6 +149,27 @@ class CredentialCacheKeyTest extends TestCase
 
         $this->assertSame('ASIA_APP_B', $appB()->wait()->getAccessKeyId());
         $this->assertSame(1, $calls, 'App B must resolve its own credentials, not App A cache entry');
+    }
+
+    /**
+     * Two FPM pools serve the same code directory with the same APP_NAME and
+     * pick their AWS identity through per-pool env (env[AWS_PROFILE]).
+     */
+    public function test_pools_sharing_a_code_directory_do_not_share_credentials(): void
+    {
+        putenv('AWS_PROFILE=pool-a');
+        $keyA = CredentialCacheKey::resolve();
+        putenv('AWS_PROFILE=pool-b');
+        $keyB = CredentialCacheKey::resolve();
+
+        $credsA = new Credentials('ASIA_POOL_A', 'secret-a', null, time() + 3600);
+        $credsB = new Credentials('ASIA_POOL_B', 'secret-b', null, time() + 3600);
+
+        $poolA = new CachedCredentialProvider(static fn () => Create::promiseFor($credsA), $this->sharedStore(), $keyA);
+        $this->assertSame('ASIA_POOL_A', $poolA()->wait()->getAccessKeyId());
+
+        $poolB = new CachedCredentialProvider(static fn () => Create::promiseFor($credsB), $this->sharedStore(), $keyB);
+        $this->assertSame('ASIA_POOL_B', $poolB()->wait()->getAccessKeyId());
     }
 
     private function sharedStore(): AwsCredentialCacheStore

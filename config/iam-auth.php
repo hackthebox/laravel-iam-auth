@@ -57,9 +57,11 @@ return [
     | Scopes the credential cache key to this application. APCu is shared by
     | every pool under one PHP-FPM master, so applications that share a master
     | MUST NOT share a key. When null, the namespace is derived from the
-    | application base path, app name and credential provider, which is
-    | unique per co-hosted application. Set it explicitly only if you need a
-    | stable value across deployment paths.
+    | application base path and app name. A hash of the credential provider
+    | and the AWS identity env vars is always appended, so pools that share a
+    | code directory but set a different AWS identity get different keys.
+    | Set it explicitly only if you need a stable value across deployment
+    | paths.
     |
     */
 
@@ -76,9 +78,12 @@ return [
     | use a 'cache_store' only this application can read, or run the
     | applications under separate FPM masters.
     |
+    | Accepts true/false, on/off, yes/no and 1/0. Any other value disables
+    | APCu.
+    |
     */
 
-    'apcu' => (bool) env('IAM_AUTH_APCU', true),
+    'apcu' => filter_var(env('IAM_AUTH_APCU', true), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------
