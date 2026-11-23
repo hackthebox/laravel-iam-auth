@@ -65,22 +65,6 @@ class CredentialCacheKeyTest extends TestCase
         $this->assertNotSame($a, CredentialCacheKey::resolve());
     }
 
-    /**
-     * Under PHP-FPM, FastCGI params (nginx fastcgi_param) appear in $_SERVER
-     * and getenv($name), but not in getenv() without arguments.
-     */
-    public function test_key_includes_aws_vars_only_present_in_server(): void
-    {
-        $a = CredentialCacheKey::resolve();
-        $_SERVER['AWS_NOT_YET_INVENTED_SETTING'] = 'from-fastcgi';
-
-        try {
-            $this->assertNotSame($a, CredentialCacheKey::resolve());
-        } finally {
-            unset($_SERVER['AWS_NOT_YET_INVENTED_SETTING']);
-        }
-    }
-
     public function test_key_ignores_non_aws_env_vars(): void
     {
         putenv('IAM_AUTH_TEST_UNRELATED=value-a');

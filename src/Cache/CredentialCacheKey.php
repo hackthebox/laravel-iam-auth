@@ -35,17 +35,12 @@ final class CredentialCacheKey
 
     public static function identityFingerprint(): string
     {
-        // The no-argument form of getenv omits FastCGI params; per-name lookups, like the SDK's, include them.
-        $names = array_filter(
-            array_unique(array_merge(array_keys(getenv()), array_keys($_SERVER), array_keys($_ENV))),
-            static fn ($name) => is_string($name) && (str_starts_with($name, 'AWS_') || $name === 'HOME'),
+        $env = array_filter(
+            getenv(),
+            static fn (string $name) => str_starts_with($name, 'AWS_') || $name === 'HOME',
+            ARRAY_FILTER_USE_KEY,
         );
-        sort($names);
-
-        $env = [];
-        foreach ($names as $name) {
-            $env[$name] = (string) getenv($name);
-        }
+        ksort($env);
 
         return hash('sha256', (string) config('iam-auth.credential_provider', 'default')."\0".http_build_query($env));
     }
