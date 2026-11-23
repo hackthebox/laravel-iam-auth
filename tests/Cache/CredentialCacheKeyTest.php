@@ -9,6 +9,7 @@ use Hackthebox\IamAuth\Cache\CachedCredentialProvider;
 use Hackthebox\IamAuth\Cache\CredentialCacheKey;
 use Hackthebox\IamAuth\IamAuthServiceProvider;
 use Orchestra\Testbench\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 
 class CredentialCacheKeyTest extends TestCase
@@ -16,17 +17,57 @@ class CredentialCacheKeyTest extends TestCase
     /** Simulates one APCu segment shared by every pool under a single FPM master. */
     private static array $sharedApcu = [];
 
+    private const IDENTITY_VARS = [
+        'AWS_ACCESS_KEY_ID',
+        'AWS_PROFILE',
+        'AWS_DEFAULT_PROFILE',
+        'AWS_ROLE_ARN',
+        'AWS_ROLE_SESSION_NAME',
+        'AWS_WEB_IDENTITY_TOKEN_FILE',
+        'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+        'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+        'AWS_CONTAINER_AUTHORIZATION_TOKEN',
+        'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+        'AWS_SHARED_CREDENTIALS_FILE',
+        'AWS_CONFIG_FILE',
+        'HOME',
+    ];
+
+    /** @var array<string, string|false> */
+    private array $originalEnv = [];
+
     protected function setUp(): void
     {
         parent::setUp();
         self::$sharedApcu = [];
+        foreach (self::IDENTITY_VARS as $name) {
+            $this->originalEnv[$name] = getenv($name);
+        }
         putenv('AWS_PROFILE');
     }
 
     protected function tearDown(): void
     {
-        putenv('AWS_PROFILE');
+        foreach ($this->originalEnv as $name => $value) {
+            putenv($value === false ? $name : "$name=$value");
+        }
         parent::tearDown();
+    }
+
+    /** @return array<string, array{string}> */
+    public static function identityVars(): array
+    {
+        return array_combine(self::IDENTITY_VARS, array_map(fn ($v) => [$v], self::IDENTITY_VARS));
+    }
+
+    #[DataProvider('identityVars')]
+    public function test_key_differs_by_each_identity_env_var(string $name): void
+    {
+        putenv("$name=value-a");
+        $a = CredentialCacheKey::resolve();
+        putenv("$name=value-b");
+
+        $this->assertNotSame($a, CredentialCacheKey::resolve());
     }
 
     protected function getPackageProviders($app): array

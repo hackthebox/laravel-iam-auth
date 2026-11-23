@@ -199,7 +199,7 @@ When using IAM roles (IRSA, Pod Identity, instance profiles), the AWS SDK resolv
 
 This package caches resolved AWS SDK credentials across requests, benefiting **all** AWS SDK calls made by your application (S3, SQS, SES, etc.), not just RDS token generation.
 
-The `cache_store` setting controls AWS credential caching. APCu is always preferred when available.
+The `cache_store` setting controls AWS credential caching. APCu is preferred when available, unless `apcu` is `false`.
 
 **Proactive refresh window.** `CachedCredentialProvider` refreshes credentials 60 seconds before their reported expiration to avoid handing the SigV4 signer credentials that may expire mid-request. The constant (`CachedCredentialProvider::REFRESH_WINDOW = 60`) matches the AWS SDK's own `CredentialProvider::memoize()` default. This window is not configurable in v3; the load impact is bounded (one extra fetch per credentials cycle, where the cycle is hours long for STS sessions).
 

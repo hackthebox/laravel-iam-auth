@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Upgrading is a version bump. The first request per worker after deploy is a cache miss (new key), so expect one credential-chain call per FPM master. Entries under the old key expire on their own TTL. `AwsCredentialCacheStore::credentialSnapshot()` now takes an optional key and defaults to the namespaced key.
 
+If you published `config/iam-auth.php`, add the new `apcu` entry from the package config, which parses `IAM_AUTH_APCU` with `FILTER_VALIDATE_BOOL`. A published file without the key gets it from the package; a copied `(bool) env('IAM_AUTH_APCU', true)` line treats `off` and `no` as `true`.
+
+Every application under the same FPM master must upgrade. A 3.0.x application keeps the fixed key and still shares it with other 3.0.x applications on that master.
+
 ## [3.0.1] - 2026-09-01
 
 ### Fixed
