@@ -40,7 +40,7 @@ return [
     | APCu is not available. RDS auth tokens are signed per call and not
     | cached.
     |
-    | APCu always takes priority when available (best for PHP-FPM).
+    | APCu takes priority when available (best for PHP-FPM), unless 'apcu' is false.
     | Set to null to disable Laravel cache fallback.
     |
     | WARNING: Do not use 'database' or 'dynamodb' -- circular dependency.

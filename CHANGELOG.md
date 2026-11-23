@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Credential cache key is now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `aws_cached_iam_auth_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call (S3, SQS, RDS IAM tokens, etc.). The key is now `aws_cached_iam_auth_credentials:<namespace>:<identity>`, applied to reads, writes and invalidation on both the APCu and `cache_store` paths. `<identity>` is a hash of `credential_provider` and every `AWS_*` env var plus `HOME`, read the way the AWS SDK reads them, so pools that serve the same code directory with different per-pool AWS env also get different keys. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-fcvg-9rpj-6j3m.
+- Credential cache key is now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `aws_cached_iam_auth_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call (S3, SQS, RDS IAM tokens, etc.). The key is now `aws_cached_iam_auth_credentials:<namespace>:<identity>`, applied to reads, writes and invalidation on both the APCu and `cache_store` paths. `<identity>` is a hash of `credential_provider` and every `AWS_*` env var plus `HOME` (read with `getenv()`), so pools that serve the same code directory with different per-pool AWS env also get different keys. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-fcvg-9rpj-6j3m.
 
 ### Added
 
@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Upgrading is a version bump. The first request per worker after deploy is a cache miss (new key), so expect one credential-chain call per FPM master. Entries under the old key expire on their own TTL. `AwsCredentialCacheStore::credentialSnapshot()` now takes an optional key and defaults to the namespaced key.
 
 If you published `config/iam-auth.php`, add the new `apcu` entry from the package config, which parses `IAM_AUTH_APCU` with `FILTER_VALIDATE_BOOL`. A published file without the key gets it from the package; a copied `(bool) env('IAM_AUTH_APCU', true)` line treats `off` and `no` as `true`.
+
+The key now includes `HOME` and every `AWS_*` env var. Processes whose AWS env differs (for example CLI workers and FPM, or different ECS tasks sharing a Redis `cache_store`) no longer share cached entries, so expect one extra credential fetch per distinct environment.
+
+`AwsCredentialCacheStore::credentialSnapshot()` gained an optional `?string $key` parameter. A subclass that overrides it must add the parameter.
 
 Every application under the same FPM master must upgrade. A 3.0.x application keeps the fixed key and still shares it with other 3.0.x applications on that master.
 
