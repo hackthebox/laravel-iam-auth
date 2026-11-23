@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Credential and RDS token cache keys are now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `iam_auth:aws_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call. Keys are now `<prefix>:<namespace>:<identity>` on both the APCu and `cache_store` paths. `<identity>` is a hash of `credential_provider` and every `AWS_*` env var plus `HOME`, read the way the AWS SDK reads them, so pools that serve the same code directory with different per-pool AWS env also get different keys. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-fcvg-9rpj-6j3m.
+- Credential and RDS token cache keys are now namespaced per application. Previously every application stored resolved AWS credentials under the fixed key `iam_auth:aws_credentials`. APCu is shared by all pools under one PHP-FPM master, so two applications using this package under the same master resolved whichever application's credentials were cached first, and used that AWS identity for every SDK call. Keys are now `<prefix>:<namespace>:<identity>` on both the APCu and `cache_store` paths. `<identity>` is a hash of `credential_provider` and every `AWS_*` env var plus `HOME` (read with `getenv()`), so pools that serve the same code directory with different per-pool AWS env also get different keys. Deployments with one application per FPM master (one app per container/pod) were not affected. Reported by brxzyy. Advisory: GHSA-fcvg-9rpj-6j3m.
 
 ### Added
 
@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Upgrading is a version bump. The first request per FPM master after deploy is a cache miss (new keys). Entries under the old keys expire on their own TTL. `RdsTokenProvider::cacheKey()` now returns the namespaced key.
 
 If you published `config/iam-auth.php`, add the new `apcu` entry from the package config, which parses `IAM_AUTH_APCU` with `FILTER_VALIDATE_BOOL`. A published file without the key gets it from the package; a copied `(bool) env('IAM_AUTH_APCU', true)` line treats `off` and `no` as `true`.
+
+The key now includes `HOME` and every `AWS_*` env var. Processes whose AWS env differs (for example CLI workers and FPM, or different ECS tasks sharing a Redis `cache_store`) no longer share cached entries, so expect one extra credential fetch per distinct environment.
 
 Every application under the same FPM master must upgrade. A 2.0.x application keeps the fixed keys and still shares them with other 2.0.x applications on that master.
 

@@ -40,7 +40,7 @@ return [
     | AWS SDK credentials when APCu is not available. A single store is used
     | for both (with separate cache keys and TTLs).
     |
-    | APCu always takes priority when available (best for PHP-FPM).
+    | APCu takes priority when available (best for PHP-FPM), unless 'apcu' is false.
     | Set to null to disable Laravel cache fallback.
     |
     | WARNING: Do not use 'database' or 'dynamodb' -- circular dependency.
