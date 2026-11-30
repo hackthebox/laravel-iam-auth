@@ -65,6 +65,33 @@ class CredentialCacheKeyTest extends TestCase
         $this->assertNotSame($a, CredentialCacheKey::resolve());
     }
 
+    /**
+     * Under mod_php, Apache SetEnv values reach $_SERVER and getenv($name),
+     * which the SDK calls, but not getenv() without arguments.
+     */
+    public function test_key_differs_by_aws_var_only_present_in_server(): void
+    {
+        try {
+            $_SERVER['AWS_PROFILE'] = 'vhost-a';
+            $a = CredentialCacheKey::resolve();
+            $_SERVER['AWS_PROFILE'] = 'vhost-b';
+
+            $this->assertNotSame($a, CredentialCacheKey::resolve());
+        } finally {
+            unset($_SERVER['AWS_PROFILE']);
+        }
+    }
+
+    public function test_key_fits_memcached_limits(): void
+    {
+        config(['iam-auth.cache_namespace' => str_repeat('billing api ', 30)]);
+
+        $this->assertMatchesRegularExpression(
+            '/^'.AwsCredentialCacheStore::CACHE_KEY.':[0-9a-f]{32}$/',
+            CredentialCacheKey::resolve(),
+        );
+    }
+
     public function test_key_ignores_non_aws_env_vars(): void
     {
         putenv('IAM_AUTH_TEST_UNRELATED=value-a');
@@ -133,9 +160,13 @@ class CredentialCacheKeyTest extends TestCase
 
     public function test_explicit_namespace_is_used(): void
     {
+        $derived = CredentialCacheKey::resolve();
         config(['iam-auth.cache_namespace' => 'billing-api']);
+        $a = CredentialCacheKey::resolve();
+        $this->app->setBasePath('/srv/release-2');
 
-        $this->assertStringStartsWith(AwsCredentialCacheStore::CACHE_KEY.':billing-api:', CredentialCacheKey::resolve());
+        $this->assertNotSame($derived, $a);
+        $this->assertSame($a, CredentialCacheKey::resolve());
     }
 
     public function test_explicit_namespace_key_differs_by_aws_identity_env(): void
