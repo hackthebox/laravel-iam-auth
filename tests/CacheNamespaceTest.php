@@ -63,6 +63,35 @@ class CacheNamespaceTest extends TestCase
         $this->assertNotSame($a, AwsCredentialCache::cacheKey());
     }
 
+    /**
+     * Under mod_php, Apache SetEnv values reach $_SERVER and getenv($name),
+     * which the SDK calls, but not getenv() without arguments.
+     */
+    public function test_key_differs_by_aws_var_only_present_in_server(): void
+    {
+        try {
+            $_SERVER['AWS_PROFILE'] = 'vhost-a';
+            $a = AwsCredentialCache::cacheKey();
+            $_SERVER['AWS_PROFILE'] = 'vhost-b';
+
+            $this->assertNotSame($a, AwsCredentialCache::cacheKey());
+        } finally {
+            unset($_SERVER['AWS_PROFILE']);
+        }
+    }
+
+    public function test_keys_fit_memcached_limits(): void
+    {
+        config(['iam-auth.cache_namespace' => 'billing api']);
+        $host = 'my-application-prod-cluster.cluster-c1a2b3c4d5e6.eu-central-1.rds.amazonaws.com';
+
+        $this->assertMatchesRegularExpression(
+            '/^rds_iam:'.preg_quote($host, '/').':3306:app_user:eu-central-1:[0-9a-f]{32}$/',
+            RdsTokenProvider::cacheKey($host, 3306, 'app_user', 'eu-central-1'),
+        );
+        $this->assertMatchesRegularExpression('/^iam_auth:aws_credentials:[0-9a-f]{32}$/', AwsCredentialCache::cacheKey());
+    }
+
     public function test_key_ignores_non_aws_env_vars(): void
     {
         putenv('IAM_AUTH_TEST_UNRELATED=value-a');
@@ -161,9 +190,13 @@ class CacheNamespaceTest extends TestCase
 
     public function test_explicit_namespace_is_used(): void
     {
+        $derived = AwsCredentialCache::cacheKey();
         config(['iam-auth.cache_namespace' => 'billing-api']);
+        $a = AwsCredentialCache::cacheKey();
+        $this->app->setBasePath('/srv/release-2');
 
-        $this->assertStringStartsWith(AwsCredentialCache::CACHE_KEY.':billing-api:', AwsCredentialCache::cacheKey());
+        $this->assertNotSame($derived, $a);
+        $this->assertSame($a, AwsCredentialCache::cacheKey());
     }
 
     public function test_explicit_namespace_key_differs_by_aws_identity_env(): void

@@ -7,17 +7,18 @@ namespace Hackthebox\IamAuth;
  *
  * APCu is shared by every pool and worker under one PHP-FPM master, so a
  * fixed key lets one application read entries cached by another. Keys are
- * therefore suffixed with the application namespace (explicit, or a hash of
- * base path and app name) and a hash of the credential provider, every AWS_*
- * env var and HOME, read via getenv() as the SDK does. Pools that share a
- * code directory but set a different identity through per-pool env still get
- * different keys.
+ * therefore suffixed with one hash of the application namespace (explicit, or
+ * a hash of base path and app name) and the AWS identity: the credential
+ * provider, every AWS_* env var and HOME. Pools or vhosts that share a code
+ * directory but set a different identity through env still get different
+ * keys. The suffix is a fixed 32 hex characters so keys stay within
+ * Memcached's 250-byte limit and contain no whitespace.
  */
 final class CacheNamespace
 {
     public static function key(string $base): string
     {
-        return $base.':'.self::resolve().':'.self::identityFingerprint();
+        return $base.':'.substr(hash('sha256', self::resolve()."\0".self::identityFingerprint()), 0, 32);
     }
 
     public static function resolve(): string
@@ -35,11 +36,19 @@ final class CacheNamespace
 
     public static function identityFingerprint(): string
     {
-        $env = array_filter(
-            getenv(),
-            static fn (string $name) => str_starts_with($name, 'AWS_') || $name === 'HOME',
-            ARRAY_FILTER_USE_KEY,
+        // Under mod_php, getenv() without arguments omits Apache SetEnv values, which
+        // getenv($name) (the SDK's call) and $_SERVER include. Under PHP-FPM it already
+        // includes FastCGI params.
+        $names = array_filter(
+            array_unique([...array_keys(getenv()), ...array_keys($_SERVER), ...array_keys($_ENV)]),
+            static fn ($name) => is_string($name) && (str_starts_with($name, 'AWS_') || $name === 'HOME'),
         );
+
+        $env = [];
+        foreach ($names as $name) {
+            $value = getenv($name);
+            $env[$name] = $value !== false ? $value : (string) ($_SERVER[$name] ?? $_ENV[$name] ?? '');
+        }
         ksort($env);
 
         return hash('sha256', (string) config('iam-auth.credential_provider', 'default')."\0".http_build_query($env));
