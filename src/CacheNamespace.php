@@ -11,14 +11,16 @@ namespace Hackthebox\IamAuth;
  * a hash of base path and app name) and the AWS identity: the credential
  * provider, every AWS_* env var and HOME. Pools or vhosts that share a code
  * directory but set a different identity through env still get different
- * keys. The suffix is a fixed 32 hex characters so keys stay within
- * Memcached's 250-byte limit and contain no whitespace.
+ * keys. Any further key parts (such as an RDS host) go into the same hash, so
+ * every key is the base plus a fixed 32 hex characters: short enough to stay
+ * within Memcached's 250-byte limit after a Laravel cache prefix, and free of
+ * whitespace.
  */
 final class CacheNamespace
 {
-    public static function key(string $base): string
+    public static function key(string $base, string ...$parts): string
     {
-        return $base.':'.substr(hash('sha256', self::resolve()."\0".self::identityFingerprint()), 0, 32);
+        return $base.':'.substr(hash('sha256', implode("\0", [self::resolve(), self::identityFingerprint(), ...$parts])), 0, 32);
     }
 
     public static function resolve(): string

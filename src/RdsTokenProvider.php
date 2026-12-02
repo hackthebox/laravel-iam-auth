@@ -20,7 +20,7 @@ class RdsTokenProvider
 
     public static function cacheKey(string $host, int $port, string $username, string $region): string
     {
-        return CacheNamespace::key("rds_iam:$host:$port:$username:$region");
+        return CacheNamespace::key('rds_iam', $host, (string) $port, $username, $region);
     }
 
     public function getToken(string $host, int $port, string $username, string $region): string

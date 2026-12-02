@@ -86,7 +86,7 @@ class CacheNamespaceTest extends TestCase
         $host = 'my-application-prod-cluster.cluster-c1a2b3c4d5e6.eu-central-1.rds.amazonaws.com';
 
         $this->assertMatchesRegularExpression(
-            '/^rds_iam:'.preg_quote($host, '/').':3306:app_user:eu-central-1:[0-9a-f]{32}$/',
+            '/^rds_iam:[0-9a-f]{32}$/',
             RdsTokenProvider::cacheKey($host, 3306, 'app_user', 'eu-central-1'),
         );
         $this->assertMatchesRegularExpression('/^iam_auth:aws_credentials:[0-9a-f]{32}$/', AwsCredentialCache::cacheKey());
@@ -141,9 +141,18 @@ class CacheNamespaceTest extends TestCase
         $this->assertStringStartsWith(AwsCredentialCache::CACHE_KEY.':', AwsCredentialCache::cacheKey());
     }
 
-    public function test_token_key_is_namespaced(): void
+    public function test_token_key_differs_by_each_connection_part(): void
     {
-        $this->assertStringStartsWith('rds_iam:h:3306:u:r:', RdsTokenProvider::cacheKey('h', 3306, 'u', 'r'));
+        $keys = [
+            RdsTokenProvider::cacheKey('h', 3306, 'u', 'r'),
+            RdsTokenProvider::cacheKey('h2', 3306, 'u', 'r'),
+            RdsTokenProvider::cacheKey('h', 3307, 'u', 'r'),
+            RdsTokenProvider::cacheKey('h', 3306, 'u2', 'r'),
+            RdsTokenProvider::cacheKey('h', 3306, 'u', 'r2'),
+            RdsTokenProvider::cacheKey('h:3306', 3306, 'u', 'r'),
+        ];
+
+        $this->assertSame($keys, array_unique($keys));
     }
 
     public function test_namespace_is_stable_for_the_same_application(): void
