@@ -168,7 +168,8 @@ No configuration, API or behavioural changes for MySQL/MariaDB; upgrading is a v
 - Support for PHP 8.2, 8.3, and 8.4
 - Support for Laravel 11 and 12
 
-[Unreleased]: https://github.com/hackthebox/laravel-iam-auth/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/hackthebox/laravel-iam-auth/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/hackthebox/laravel-iam-auth/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/hackthebox/laravel-iam-auth/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/hackthebox/laravel-iam-auth/compare/v2.0.2...v3.0.0
 [2.0.2]: https://github.com/hackthebox/laravel-iam-auth/compare/v2.0.1...v2.0.2
