@@ -73,7 +73,7 @@ class AwsCredentialCacheTest extends TestCase
         cache()->store('file')->flush();
 
         $cached = new Credentials('peek-key', 'peek-secret', 'peek-token', time() + 3600);
-        cache()->store('file')->put(AwsCredentialCache::CACHE_KEY, $cached, 3600);
+        cache()->store('file')->put(AwsCredentialCache::cacheKey(), $cached, 3600);
 
         $cache = $this->cacheWithoutApcu();
 
@@ -254,7 +254,7 @@ class AwsCredentialCacheTest extends TestCase
         $cache = $this->cacheWithoutApcu();
         $cache->resolve($provider);
 
-        $cached = cache()->store('file')->get('iam_auth:aws_credentials');
+        $cached = cache()->store('file')->get(AwsCredentialCache::cacheKey());
         $this->assertInstanceOf(Credentials::class, $cached,
             'With buffer=100 and 200s remaining, the entry should be cached (TTL=100).');
     }
@@ -273,7 +273,7 @@ class AwsCredentialCacheTest extends TestCase
         $cache->resolve($provider);
 
         $this->assertNull(
-            cache()->store('file')->get('iam_auth:aws_credentials'),
+            cache()->store('file')->get(AwsCredentialCache::cacheKey()),
             'With buffer=300 and only 200s remaining, the entry must not be persisted.'
         );
     }
@@ -303,7 +303,7 @@ class AwsCredentialCacheTest extends TestCase
         $cache->resolve($provider);
 
         $this->assertNull(
-            cache()->store('file')->get('iam_auth:aws_credentials'),
+            cache()->store('file')->get(AwsCredentialCache::cacheKey()),
             'Credentials without an expiration must not be persisted.'
         );
     }
@@ -425,7 +425,7 @@ class AwsCredentialCacheTest extends TestCase
         }
 
         $this->assertNull(
-            cache()->store('file')->get('iam_auth:aws_credentials'),
+            cache()->store('file')->get(AwsCredentialCache::cacheKey()),
             'Expired credentials must not be written to the cache.'
         );
     }

@@ -118,7 +118,7 @@ class IamMariaDbConnectorTest extends TestCase
         cache()->store('file')->flush();
 
         $creds = new Credentials('AKIAEXAMPLE12345', 'secret', 'session-token', time() + 3600);
-        cache()->store('file')->put(AwsCredentialCache::CACHE_KEY, $creds, 3600);
+        cache()->store('file')->put(AwsCredentialCache::cacheKey(), $creds, 3600);
 
         $connector = $this->mockConnectorThatThrows($this->makePdoException(
             'HY000', 1045, "SQLSTATE[HY000] [1045] Access denied for user 'iam_user'@'10.0.4.26'",

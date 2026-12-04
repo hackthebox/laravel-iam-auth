@@ -15,9 +15,10 @@ We will acknowledge your report within 5 business days and aim to provide a fix 
 
 ## Supported Versions
 
-Security fixes are applied to the latest minor release only.
+Security fixes are applied to the latest minor release of the current and the previous major version (N and N-1).
 
 | Version    | Supported |
 |------------|-----------|
+| Latest 3.x | Yes       |
 | Latest 2.x | Yes       |
 | 1.x        | No        |
