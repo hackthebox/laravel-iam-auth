@@ -13,6 +13,10 @@ class AwsCredentialCacheStore implements CacheInterface
 {
     use ValidatesCacheStore;
 
+    /**
+     * Key prefix. The effective key is namespaced per application, see
+     * CredentialCacheKey::resolve(). Never use this constant as a key on its own.
+     */
     public const CACHE_KEY = 'aws_cached_iam_auth_credentials';
 
     public function get($key)
@@ -125,9 +129,9 @@ class AwsCredentialCacheStore implements CacheInterface
         }
     }
 
-    public function credentialSnapshot(): array
+    public function credentialSnapshot(?string $key = null): array
     {
-        $creds = $this->peek(self::CACHE_KEY);
+        $creds = $this->peek($key ?? CredentialCacheKey::resolve());
         $expiration = $creds?->getExpiration();
         $accessKey = $creds?->getAccessKeyId();
 
@@ -140,6 +144,15 @@ class AwsCredentialCacheStore implements CacheInterface
     }
 
     protected function apcuAvailable(): bool
+    {
+        if (!config('iam-auth.apcu', true)) {
+            return false;
+        }
+
+        return $this->apcuExtensionLoaded();
+    }
+
+    protected function apcuExtensionLoaded(): bool
     {
         return function_exists('apcu_fetch') && apcu_enabled();
     }

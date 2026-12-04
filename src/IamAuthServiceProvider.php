@@ -7,6 +7,7 @@ use Aws\Credentials\CredentialProvider;
 use GuzzleHttp\Promise\PromiseInterface;
 use Hackthebox\IamAuth\Cache\AwsCredentialCacheStore;
 use Hackthebox\IamAuth\Cache\CachedCredentialProvider;
+use Hackthebox\IamAuth\Cache\CredentialCacheKey;
 use Hackthebox\IamAuth\Connectors\IamMariaDbConnector;
 use Hackthebox\IamAuth\Connectors\IamMySqlConnector;
 use Hackthebox\IamAuth\Connectors\IamPostgresConnector;
@@ -28,7 +29,7 @@ class IamAuthServiceProvider extends ServiceProvider
             return new CachedCredentialProvider(
                 static fn () => $base(),
                 $app->make(CacheInterface::class),
-                AwsCredentialCacheStore::CACHE_KEY,
+                CredentialCacheKey::resolve(),
             );
         });
 

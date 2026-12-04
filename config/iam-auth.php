@@ -40,7 +40,7 @@ return [
     | APCu is not available. RDS auth tokens are signed per call and not
     | cached.
     |
-    | APCu always takes priority when available (best for PHP-FPM).
+    | APCu takes priority when available (best for PHP-FPM), unless 'apcu' is false.
     | Set to null to disable Laravel cache fallback.
     |
     | WARNING: Do not use 'database' or 'dynamodb' -- circular dependency.
@@ -48,6 +48,43 @@ return [
     */
 
     'cache_store' => env('IAM_AUTH_CACHE_STORE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cache Namespace
+    |--------------------------------------------------------------------------
+    |
+    | Scopes the credential cache key to this application. APCu is shared by
+    | every pool under one PHP-FPM master, so applications that share a master
+    | MUST NOT share a key. When null, the namespace is derived from the
+    | application base path and app name. The credential provider and every
+    | AWS_* env var plus HOME are always part of the key, so pools or vhosts
+    | that share a code directory but set a different AWS identity get
+    | different keys.
+    | Set it explicitly only if you need a stable value across deployment
+    | paths.
+    |
+    */
+
+    'cache_namespace' => env('IAM_AUTH_CACHE_NAMESPACE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Use APCu
+    |--------------------------------------------------------------------------
+    |
+    | APCu is not an isolation boundary: any code running under the same
+    | PHP-FPM master can list and read every APCu entry. If this application
+    | shares an FPM master with code you do not trust, disable APCu here and
+    | use a 'cache_store' only this application can read, or run the
+    | applications under separate FPM masters.
+    |
+    | Accepts true/false, on/off, yes/no and 1/0. Any other value disables
+    | APCu.
+    |
+    */
+
+    'apcu' => filter_var(env('IAM_AUTH_APCU', true), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------
